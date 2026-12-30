@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MagnhinGpt</title>
+<style>
+:root{color-scheme:light dark;--bg:#fff;--soft:#eef3f9;--tx:#1b1f26;--mut:#667085;--ac:#2563c9}
+@media(prefers-color-scheme:dark){:root{--bg:#131416;--soft:#22252a;--tx:#e8eaed;--mut:#9aa0a6;--ac:#8ab4f8}}
+*{box-sizing:border-box;margin:0}
+body{font:16px/1.6 system-ui,sans-serif;background:var(--bg);color:var(--tx);height:100dvh;display:flex}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;border-radius:20px;padding:6px 12px}
+button:hover{background:var(--soft)}
+aside{width:260px;background:var(--soft);padding:12px;display:flex;flex-direction:column;gap:8px;flex-shrink:0}
+aside button:hover,.on{background:var(--bg)}
+#list{flex:1;overflow:auto}
+.item{display:flex}
+.item button:first-child{flex:1;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+aside a{color:var(--mut);font-size:13px}
+main{flex:1;display:flex;flex-direction:column;min-width:0}
+header{padding:10px 14px;font-size:20px}
+#menu{display:none}
+#chat{flex:1;overflow:auto;padding:16px}
+.wrap{max-width:780px;margin:auto}
+.hi{font-size:34px;margin-top:18vh;background:linear-gradient(90deg,#3b82f6,#a855f7,#ec4899);-webkit-background-clip:text;background-clip:text;color:transparent}
+.msg{margin-bottom:20px;overflow-wrap:anywhere}
+.txt{white-space:pre-wrap}
+.user{background:var(--soft);border-radius:20px 4px 20px 20px;padding:10px 16px;width:fit-content;max-width:85%;margin-left:auto}
+.msg img{max-width:220px;border-radius:12px;display:block}
+.file{font-size:14px;color:var(--mut)}
+.code{background:#0f172a;color:#e2e8f0;border-radius:12px;margin:8px 0;white-space:normal}
+.bar{display:flex;justify-content:space-between;align-items:center;padding:4px 8px 4px 14px;font-size:13px}
+.bar button:hover{background:#334155}
+pre{overflow:auto;padding:12px 14px;font-size:14px;white-space:pre}
+footer{padding:8px 12px calc(12px + env(safe-area-inset-bottom))}
+.box{background:var(--soft);border-radius:28px;padding:8px}
+#chips{display:flex;flex-wrap:wrap;gap:6px}
+#chips button{background:var(--bg);font-size:13px}
+.row{display:flex;align-items:flex-end;gap:2px}
+textarea{flex:1;background:none;border:0;outline:0;resize:none;font:inherit;color:inherit;padding:6px;max-height:160px}
+#send{color:var(--ac);font-weight:700}
+#send:disabled{opacity:.4}
+.sub{color:var(--mut);margin:4px 0 20px}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.cards button{background:var(--soft);border-radius:16px;padding:14px;text-align:left;min-height:110px;display:flex;flex-direction:column;justify-content:space-between;gap:8px;font-size:14px}
+.cards button:hover{outline:2px solid var(--ac)}
+.cards b{font-size:26px}
+@media(max-width:700px){.hi{margin-top:4vh!important}aside{position:fixed;inset:0 auto 0 0;z-index:2;display:none}aside.open{display:flex}#menu{display:inline}}
+</style>
+</head>
+<body>
+<aside id="side">
+  <button id="new">＋ Chat baru</button>
+  <div id="list"></div>
+  <a href="https://github.com/gadorevan94-web" target="_blank" rel="noopener">GitHub: gadorevan94-web</a>
+</aside>
+<main>
+  <header><button id="menu" aria-label="Menu">☰</button> MagnhinGpt</header>
+  <div id="chat"><div class="wrap" id="msgs"></div></div>
+  <footer><div class="wrap box">
+    <div id="chips"></div>
+    <div class="row">
+      <button id="bFile" title="Kirim file">📎</button>
+      <button id="bPhoto" title="Kirim foto">🖼️</button>
+      <textarea id="input" rows="1" placeholder="Tanya MagnhinGpt"></textarea>
+      <button id="send">Kirim</button>
+    </div>
+    <input type="file" id="fFile" multiple hidden>
+    <input type="file" id="fPhoto" accept="image/*" multiple hidden>
+  </div></footer>
+</main>
+<script>
+// GANTI dengan alamat Worker kamu
+const WORKER_URL = "https://magnhingpt.NAMA-KAMU.workers.dev";
+
+const $ = id => document.getElementById(id);
+let chats = [], cur, files = [], busy = false;
+try { chats = JSON.parse(localStorage.getItem("magnhin")) || []; } catch {}
+
+function save() {
+  // isi file tidak disimpan supaya memori browser tidak penuh
+  try {
+    localStorage.setItem("magnhin", JSON.stringify(chats, (k, v) => k === "data" ? undefined : v));
+  } catch {}
+}
+
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text != null) e.textContent = text;
+  return e;
+}
+
+function codeBlock(lang, code) {
+  const box = el("div", "code"), bar = el("div", "bar"), act = el("span");
+  const copy = el("button", "", "Salin"), down = el("button", "", "Unduh");
+  copy.onclick = async () => {
+    try { await navigator.clipboard.writeText(code); copy.textContent = "Tersalin"; }
+    catch { copy.textContent = "Gagal salin"; }
+  };
+  down.onclick = () => {
+    const ext = {javascript:"js",js:"js",html:"html",css:"css",python:"py",py:"py",lua:"lua",luau:"lua",json:"json",php:"php",java:"java",cpp:"cpp",c:"c",bash:"sh",typescript:"ts"}[lang.toLowerCase()] || "txt";
+    const a = el("a");
+    a.href = URL.createObjectURL(new Blob([code], {type: "text/plain"}));
+    a.download = "magnhin-script." + ext;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  };
+  act.append(copy, down);
+  bar.append(el("span", "", lang || "kode"), act);
+  box.append(bar, el("pre", "", code));
+  return box;
+}
+
+function welcome() {
+  const grid = el("div", "cards");
+  for (const [icon, label, prompt] of [
+    ["🎮", "Buat script Roblox", "Buatkan script Roblox untuk "],
+    ["🌐", "Bikin halaman web", "Buatkan halaman HTML untuk "],
+    ["🖼️", "Jelaskan foto", "Jelaskan isi foto ini"],
+    ["🐞", "Cari error di kode", "Tolong cari dan perbaiki error di kode ini:\n"]
+  ]) {
+    const b = el("button");
+    b.append(el("span", "", label), el("b", "", icon));
+    b.onclick = () => {
+      $("input").value = prompt; $("input").focus();
+      if (label === "Jelaskan foto") $("fPhoto").click();
+    };
+    grid.append(b);
+  }
+  $("msgs").append(el("h1", "hi", "Halo, mau bikin apa?"), el("p", "sub", "Pilih salah satu, atau ketik pertanyaanmu di bawah."), grid);
+}
+
+function render() {
+  $("msgs").replaceChildren();
+  if (!cur || !cur.msgs.length) welcome();
+  else for (const m of cur.msgs) {
+    const d = el("div", "msg " + (m.role === "user" ? "user" : "ai"));
+    for (const f of m.files || []) {
+      if (f.data && f.type.startsWith("image/")) {
+        const img = el("img"); img.src = `data:${f.type};base64,${f.data}`; img.alt = f.name; d.append(img);
+      } else d.append(el("div", "file", "📄 " + f.name));
+    }
+    // bagian ganjil hasil split = blok kode
+    m.text.split("```").forEach((part, i) => {
+      if (i % 2) {
+        const n = part.indexOf("\n");
+        d.append(codeBlock(part.slice(0, Math.max(n, 0)).trim(), part.slice(n + 1).replace(/\n$/, "")));
+      } else if (part.trim()) d.append(el("div", "txt", part.trim()));
+    });
+    if (m.cut && m === cur.msgs.at(-1)) {
+      const more = el("button", "file", "Lanjutkan jawaban");
+      more.onclick = () => { $("input").value = "Lanjutkan dari bagian terakhir"; send(); };
+      d.append(more);
+    }
+    $("msgs").append(d);
+  }
+  $("list").replaceChildren(...chats.map(c => {
+    const row = el("div", "item"), open = el("button", c === cur ? "on" : "", c.title), del = el("button", "", "✕");
+    open.onclick = () => { cur = c; $("side").classList.remove("open"); render(); };
+    del.title = "Hapus chat";
+    del.onclick = () => { chats = chats.filter(x => x !== c); if (cur === c) cur = null; save(); render(); };
+    row.append(open, del);
+    return row;
+  }));
+  $("chat").scrollTop = $("chat").scrollHeight;
+}
+
+function chips() {
+  $("chips").replaceChildren(...files.map((f, i) => {
+    const b = el("button", "", f.name + " ✕");
+    b.onclick = () => { files.splice(i, 1); chips(); };
+    return b;
+  }));
+}
+
+async function addFiles(input) {
+  for (const f of input.files) {
+    const media = /^(image\/(png|jpeg|webp|heic|heif)|application\/pdf|audio\/|video\/)/.test(f.type);
+    const text = !media && (f.type.startsWith("text/") || /\.(txt|md|js|ts|json|html|css|py|lua|luau|csv|xml|java|c|cpp|php|sh)$/i.test(f.name));
+    if (!media && !text) { alert(f.name + ": jenis file belum didukung"); continue; }
+    if (files.reduce((s, x) => s + x.size, f.size) > 10e6) { alert("Total lampiran maksimal 10 MB"); break; }
+    const data = await new Promise(ok => {
+      const r = new FileReader();
+      r.onload = () => ok(text ? r.result : r.result.split(",")[1]);
+      text ? r.readAsText(f) : r.readAsDataURL(f);
+    });
+    files.push({name: f.name, size: f.size, type: f.type, isText: text, data});
+  }
+  input.value = "";
+  chips();
+}
+
+function toParts(m) {
+  const parts = (m.files || []).map(f =>
+    !f.data ? {text: `[lampiran lama: ${f.name}, isinya sudah tidak tersimpan]`} :
+    f.isText ? {text: `File ${f.name}:\n${f.data}`} :
+    {inlineData: {mimeType: f.type, data: f.data}});
+  if (m.text) parts.push({text: m.text});
+  return parts;
+}
+
+async function send() {
+  const text = $("input").value.trim();
+  if (busy || (!text && !files.length)) return;
+  if (!cur) { cur = {title: (text || files[0].name).slice(0, 40), msgs: []}; chats.unshift(cur); }
+  const chat = cur, mine = {role: "user", text, files};
+  chat.msgs.push(mine);
+  files = []; $("input").value = ""; chips(); save(); render();
+  busy = $("send").disabled = true;
+  $("msgs").append(el("div", "file", "Sedang mengetik…"));
+  try {
+    const res = await fetch(WORKER_URL, {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({contents: chat.msgs.slice(-7).map(m => ({role: m.role, parts: toParts(m)}))})
+    });
+    const out = await res.json();
+    if (!res.ok) throw new Error(out.error?.message || res.status);
+    const reply = (out.candidates?.[0]?.content?.parts || []).filter(p => !p.thought).map(p => p.text || "").join("");
+    if (!reply) throw new Error("Jawaban kosong, coba ubah pertanyaannya");
+    chat.msgs.push({role: "model", text: reply, cut: out.candidates[0].finishReason === "MAX_TOKENS"});
+  } catch (e) {
+    chat.msgs.pop();
+    $("input").value = text; files = mine.files; chips();
+    alert("Gagal: " + e.message);
+  }
+  busy = $("send").disabled = false;
+  save(); render();
+}
+
+$("send").onclick = send;
+$("input").onkeydown = e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } };
+$("new").onclick = () => { cur = null; $("side").classList.remove("open"); render(); };
+$("menu").onclick = () => $("side").classList.toggle("open");
+$("chat").onclick = () => $("side").classList.remove("open");
+$("bFile").onclick = () => $("fFile").click();
+$("bPhoto").onclick = () => $("fPhoto").click();
+$("fFile").onchange = e => addFiles(e.target);
+$("fPhoto").onchange = e => addFiles(e.target);
+render();
+</script>
+</body>
+</html>
